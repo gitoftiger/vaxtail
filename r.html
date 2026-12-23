@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VaxTail pet record</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; script-src 'unsafe-inline'; connect-src https://*.workers.dev">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:wght@700;800&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+body{background:var(--soft)}
+.w{max-width:640px;margin-inline:auto;padding-inline:20px}
+.top{background:var(--y);padding-block:26px 20px}.top h1{font-size:40px}.top p{font-weight:600}
+.al{background:var(--red);color:#fff;font-weight:700;font-size:19px;padding-block:14px}
+main h2{font-size:22px;margin:30px 0 4px}
+.row{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding-block:11px;line-height:1.4}
+.row b{display:block}.row span{color:var(--mute);font-size:15px}.row .x{color:var(--ink);font-weight:600;text-align:right;max-width:45%}
+.own{border:1.5px dashed #8E9DBE;border-radius:12px;padding:12px 14px;margin-top:8px}
+.foot{font-size:14px;color:var(--mute);padding-block:34px 44px}
+.msg{padding-block:80px;text-align:center}.msg p{margin:14px auto 0}
+</style>
+</head>
+<body>
+<div id="out"><div class="w msg"><p>Loading…</p></div></div>
+<noscript><p class="w">Turn on JavaScript to read this record.</p></noscript>
+<script>
+{
+  // Set to the deployed worker's address when the share service is live.
+  const SERVER = "";
+  const T = {
+    en: { al: "Allergic to", s: "Vaccines and prevention", r: "From the clinic", o: "Owner’s notes", last: "Last given", due: "Due", chip: "Microchip", blood: "Blood type", id: "Identification", foot: (d) => `Created with VaxTail on ${d}. Provided by the owner; does not replace the clinic’s original records.`, bad: "This record can’t be opened", badText: "The code may be incomplete, or it has expired. Ask the owner to show a new one." },
+    vi: { al: "Dị ứng", s: "Tiêm chủng và phòng ngừa", r: "Từ phòng khám", o: "Chủ nuôi ghi", last: "Lần gần nhất", due: "Lần tới", chip: "Microchip", blood: "Nhóm máu", id: "Nhận dạng", foot: (d) => `Lập bằng VaxTail ngày ${d}. Thông tin do chủ nuôi cung cấp, không thay cho hồ sơ gốc của phòng khám.`, bad: "Không mở được hồ sơ này", badText: "Mã có thể bị thiếu hoặc đã hết hạn. Hãy nhờ chủ nuôi đưa mã mới." },
+  };
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const inflate = async (b) => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  const out = document.getElementById("out");
+
+  const read = async () => {
+    const hash = location.hash.slice(1);
+    if (hash.startsWith("d=")) return JSON.parse(await inflate(bytes(hash.slice(2))));
+    const m = hash.match(/^s=([\w-]+)\.([\w-]+)$/);
+    if (!m || !SERVER) throw new Error("bad link");
+    const res = await fetch(`${SERVER}/v1/shares/${m[1]}`);
+    if (!res.ok) throw new Error("gone");
+    const box = bytes((await res.json()).data);
+    const key = await crypto.subtle.importKey("raw", bytes(m[2]), "AES-GCM", false, ["decrypt"]);
+    return JSON.parse(await inflate(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.slice(0, 12) }, key, box.slice(12)))));
+  };
+
+  const row = (title, sub, right) => {
+    const r = el("div", "row"), a = el("div");
+    a.append(el("b", "", title));
+    if (sub) a.append(el("span", "", sub));
+    r.append(a);
+    if (right) r.append(el("div", "x", right));
+    return r;
+  };
+
+  const show = (p) => {
+    const t = T[p.l] ?? T.en;
+    document.documentElement.lang = T[p.l] ? p.l : "en";
+    document.title = `${p.n} | VaxTail`;
+    out.textContent = "";
+    const top = el("div", "top"), tw = el("div", "w");
+    tw.append(el("h1", "", p.n), el("p", "", p.i));
+    top.append(tw);
+    out.append(top);
+    if (p.a) { const al = el("div", "al"); al.append(el("div", "w", `${t.al} ${p.a}`)); out.append(al); }
+    const main = el("main", "w");
+    const section = (title, rows) => { if (rows.length) main.append(el("h2", "", title), ...rows); };
+    section(t.s, (p.s ?? []).map((x) => row(x.t, x.d && `${t.last}: ${x.d}`, x.x && `${t.due}: ${x.x}`)));
+    section(t.r, (p.r ?? []).map((x) => row(x.t, x.x, x.d)));
+    section(t.o, (p.o ?? []).map((x) => { const o = el("div", "own"); o.append(el("strong", "", `${x.d} `), x.t); return o; }));
+    section(t.id, [p.c && row(t.chip, "", p.c), p.b && row(t.blood, "", p.b)].filter(Boolean));
+    main.append(el("p", "foot", t.foot(p.g)));
+    out.append(main);
+  };
+
+  const fail = () => {
+    const t = navigator.language.startsWith("vi") ? T.vi : T.en;
+    out.textContent = "";
+    const w = el("div", "w msg");
+    w.append(el("h1", "", t.bad), el("p", "", t.badText));
+    out.append(w);
+  };
+  const open = () => read().then(show).catch(fail);
+  addEventListener("hashchange", open);
+  open();
+}
+</script>
+</body>
+</html>
